@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.util.List;
 
 @Repository
 public class RoomDAO {
@@ -88,6 +89,20 @@ public class RoomDAO {
                 roomId
         );
         return findById(roomId);
+    }
+
+    public List<Room> findAll(Room.Status status) {
+        if (status == null) {
+            return jdbcTemplate.query(
+                    "SELECT * FROM room_service_room ORDER BY id DESC",
+                    roomRowMapper
+            );
+        }
+        return jdbcTemplate.query(
+                "SELECT * FROM room_service_room WHERE status = ? ORDER BY id DESC",
+                roomRowMapper,
+                status.name()
+        );
     }
 }
 

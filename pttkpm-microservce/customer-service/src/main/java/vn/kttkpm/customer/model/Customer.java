@@ -10,9 +10,12 @@ import java.time.Instant;
 @Setter
 @NoArgsConstructor
 public class Customer {
+    public enum Role {USER, ADMIN}
+
     private int id;
     private String fullName;
     private String phone;
+    private Role role = Role.USER;
     private Instant createdAt;
 
     public Customer(int id, String fullName, String phone) {

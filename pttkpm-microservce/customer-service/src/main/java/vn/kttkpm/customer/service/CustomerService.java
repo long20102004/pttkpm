@@ -9,17 +9,24 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import vn.kttkpm.customer.dao.CustomerDAO;
+import vn.kttkpm.customer.dao.AuthDAO;
 import vn.kttkpm.customer.model.Customer;
 
 import java.time.LocalDate;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class CustomerService {
     private static final Logger log = LoggerFactory.getLogger(CustomerService.class);
     private final CustomerDAO customerDAO;
+    private final AuthDAO authDAO;
     private final RestTemplate restTemplate;
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     private final String bookingUrl;
     private final String roomUrl;
@@ -28,8 +35,9 @@ public class CustomerService {
     private final String paymentUrl;
     private final String roomAssetUrl;
 
-    public CustomerService(CustomerDAO customerDAO, RestTemplate restTemplate, Environment env) {
+    public CustomerService(CustomerDAO customerDAO, AuthDAO authDAO, RestTemplate restTemplate, Environment env) {
         this.customerDAO = customerDAO;
+        this.authDAO = authDAO;
         this.restTemplate = restTemplate;
         this.bookingUrl = env.getProperty("services.booking-url", "http://localhost:8081");
         this.roomUrl = env.getProperty("services.room-url", "http://localhost:8082");
@@ -62,6 +70,44 @@ public class CustomerService {
         if (fullName == null || fullName.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "fullName is required");
         if (phone == null || phone.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "phone is required");
         return customerDAO.upsertByPhone(fullName.trim(), phone.trim());
+    }
+
+    public AuthResult register(String fullName, String phone, String password) {
+        if (fullName == null || fullName.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "fullName is required");
+        if (phone == null || phone.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "phone is required");
+        if (password == null || password.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "password is required");
+        if (password.length() < 6) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "password must be >= 6 chars");
+
+        Customer customer = customerDAO.upsertByPhone(fullName.trim(), phone.trim());
+        String hash = passwordEncoder.encode(password);
+        authDAO.upsertPasswordHash(customer.getId(), hash);
+        return createSession(customer.getId());
+    }
+
+    public AuthResult login(String phone, String password) {
+        if (phone == null || phone.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "phone is required");
+        if (password == null || password.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "password is required");
+        Customer c = customerDAO.findByPhone(phone.trim());
+        if (c == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer not found (phone): " + phone);
+
+        String hash = authDAO.findPasswordHash(c.getId());
+        if (hash == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Account has no password (register first)");
+        if (!passwordEncoder.matches(password, hash)) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid phone/password");
+        return createSession(c.getId());
+    }
+
+    public Customer me(String token) {
+        if (token == null || token.isBlank()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing token");
+        Integer customerId = authDAO.findCustomerIdByToken(token.trim(), Instant.now());
+        if (customerId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid/expired token");
+        return get(customerId);
+    }
+
+    private AuthResult createSession(int customerId) {
+        String token = UUID.randomUUID().toString().replace("-", "");
+        Instant expiresAt = Instant.now().plus(30, ChronoUnit.DAYS);
+        authDAO.createSession(token, customerId, expiresAt);
+        return new AuthResult(customerId, token, expiresAt);
     }
 
     public CheckinResult checkIn(int bookingId, LocalDate checkInDate) {
@@ -176,6 +222,8 @@ public class CustomerService {
             int invoiceId
     ) {
     }
+
+    public record AuthResult(int customerId, String token, Instant expiresAt) {}
 
     public record BookingResponse(
             int id,

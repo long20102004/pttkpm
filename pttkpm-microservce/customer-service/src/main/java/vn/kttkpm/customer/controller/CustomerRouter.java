@@ -19,6 +19,23 @@ public class CustomerRouter {
         this.customerService = customerService;
     }
 
+    @PostMapping("/auth/register")
+    public AuthResponse register(@RequestBody @Valid RegisterRequest req) {
+        CustomerService.AuthResult r = customerService.register(req.fullName(), req.phone(), req.password());
+        return new AuthResponse(r.customerId(), r.token(), r.expiresAt());
+    }
+
+    @PostMapping("/auth/login")
+    public AuthResponse login(@RequestBody @Valid LoginRequest req) {
+        CustomerService.AuthResult r = customerService.login(req.phone(), req.password());
+        return new AuthResponse(r.customerId(), r.token(), r.expiresAt());
+    }
+
+    @GetMapping("/auth/me")
+    public CustomerResponse me(@RequestHeader(name = "X-Auth-Token", required = false) String token) {
+        return CustomerResponse.from(customerService.me(token));
+    }
+
     @GetMapping("/customers/{id}")
     public CustomerResponse get(@PathVariable int id) {
         return CustomerResponse.from(customerService.get(id));
@@ -51,6 +68,17 @@ public class CustomerRouter {
     ) {
     }
 
+    public record RegisterRequest(
+            @NotNull String fullName,
+            @NotNull String phone,
+            @NotNull String password
+    ) {}
+
+    public record LoginRequest(
+            @NotNull String phone,
+            @NotNull String password
+    ) {}
+
     public record CheckinRequest(
             @NotNull int bookingId,
             @NotNull LocalDate checkInDate
@@ -61,12 +89,19 @@ public class CustomerRouter {
             int id,
             String fullName,
             String phone,
+            String role,
             Instant createdAt
     ) {
         static CustomerResponse from(Customer c) {
-            return new CustomerResponse(c.getId(), c.getFullName(), c.getPhone(), c.getCreatedAt());
+            return new CustomerResponse(c.getId(), c.getFullName(), c.getPhone(), String.valueOf(c.getRole()), c.getCreatedAt());
         }
     }
+
+    public record AuthResponse(
+            int customerId,
+            String token,
+            Instant expiresAt
+    ) {}
 
     public record CheckinResponse(
             int bookingId,

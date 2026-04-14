@@ -33,5 +33,5 @@ bin/
 env.local
 
 ### Node (React demo) ###
-hotel-demo-ui/node_modules/
-hotel-demo-ui/dist/
+frontend/node_modules/
+frontend/dist/

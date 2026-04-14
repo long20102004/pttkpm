@@ -6,6 +6,8 @@ import org.springframework.web.server.ResponseStatusException;
 import vn.kttkpm.room.dao.RoomDAO;
 import vn.kttkpm.room.model.Room;
 
+import java.util.List;
+
 @Service
 public class RoomService {
     private final RoomDAO roomDAO;
@@ -48,6 +50,10 @@ public class RoomService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Room already occupied: " + roomId);
         }
         return roomDAO.occupyRoom(roomId, customerId, contractId);
+    }
+
+    public List<Room> listRooms(Room.Status status) {
+        return roomDAO.findAll(status);
     }
 }
 

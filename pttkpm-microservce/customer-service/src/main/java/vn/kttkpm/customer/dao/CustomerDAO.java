@@ -21,6 +21,14 @@ public class CustomerDAO {
         c.setId(rs.getInt("id"));
         c.setFullName(rs.getString("full_name"));
         c.setPhone(rs.getString("phone"));
+        String role = rs.getString("role");
+        if (role != null) {
+            try {
+                c.setRole(Customer.Role.valueOf(role));
+            } catch (Exception ignored) {
+                c.setRole(Customer.Role.USER);
+            }
+        }
         java.sql.Timestamp ts = rs.getTimestamp("created_at");
         c.setCreatedAt(ts != null ? ts.toInstant() : Instant.now());
         return c;
@@ -67,11 +75,12 @@ public class CustomerDAO {
         GeneratedKeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO customer_service_customer(full_name, phone) VALUES (?,?)",
+                    "INSERT INTO customer_service_customer(full_name, phone, role) VALUES (?,?,?)",
                     Statement.RETURN_GENERATED_KEYS
             );
             ps.setString(1, c.getFullName());
             ps.setString(2, c.getPhone());
+            ps.setString(3, (c.getRole() != null ? c.getRole() : Customer.Role.USER).name());
             return ps;
         }, keyHolder);
         c.setId(keyHolder.getKey().intValue());
@@ -84,6 +93,7 @@ public class CustomerDAO {
             return existing;
         }
         Customer c = new Customer(0, fullName, phone);
+        c.setRole(Customer.Role.USER);
         try {
             return insert(c);
         } catch (DuplicateKeyException e) {

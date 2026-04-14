@@ -6,6 +6,8 @@ import org.springframework.web.bind.annotation.*;
 import vn.kttkpm.room.model.Room;
 import vn.kttkpm.room.service.RoomService;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api")
 public class RoomRouter {
@@ -23,6 +25,11 @@ public class RoomRouter {
     @GetMapping("/rooms/{id}")
     public RoomResponse getRoom(@PathVariable int id) {
         return toResponse(roomService.getRoom(id));
+    }
+
+    @GetMapping("/rooms")
+    public List<RoomResponse> listRooms(@RequestParam(name = "status", required = false) Room.Status status) {
+        return roomService.listRooms(status).stream().map(RoomRouter::toResponse).toList();
     }
 
     @GetMapping("/rooms/by-number/{roomNumber}")
