@@ -1,0 +1,577 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pttkpm
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mysql-secret
+  namespace: pttkpm
+type: Opaque
+stringData:
+  MYSQL_ROOT_PASSWORD: root
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-initdb
+  namespace: pttkpm
+data:
+  init.sql: |
+    CREATE DATABASE IF NOT EXISTS pttkpm_microservices_booking;
+    CREATE DATABASE IF NOT EXISTS pttkpm_microservices_room;
+    CREATE DATABASE IF NOT EXISTS pttkpm_microservices_room_asset;
+    CREATE DATABASE IF NOT EXISTS pttkpm_microservices_contract;
+    CREATE DATABASE IF NOT EXISTS pttkpm_microservices_deposit;
+    CREATE DATABASE IF NOT EXISTS pttkpm_microservices_payment;
+    CREATE DATABASE IF NOT EXISTS pttkpm_microservices_customer;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: pttkpm
+spec:
+  selector:
+    app: mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: pttkpm
+spec:
+  serviceName: mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+              name: mysql
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
+          readinessProbe:
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 20
+            periodSeconds: 10
+      volumes:
+        - name: initdb
+          configMap:
+            name: mysql-initdb
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: services-config
+  namespace: pttkpm
+data:
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_USER: root
+  CUSTOMER_URL: http://customer-service:8086
+  BOOKING_URL: http://booking-service:8081
+  ROOM_URL: http://room-service:8082
+  ROOM_ASSET_URL: http://room-asset-service:8087
+  CONTRACT_URL: http://contract-service:8083
+  DEPOSIT_URL: http://deposit-service:8084
+  PAYMENT_URL: http://payment-service:8085
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: api-gateway
+          image: pttkpm/api-gateway:v3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - configMapRef:
+                name: services-config
+          env:
+            - name: CUSTOMER_URL
+              valueFrom: { configMapKeyRef: { name: services-config, key: CUSTOMER_URL } }
+            - name: BOOKING_URL
+              valueFrom: { configMapKeyRef: { name: services-config, key: BOOKING_URL } }
+            - name: ROOM_URL
+              valueFrom: { configMapKeyRef: { name: services-config, key: ROOM_URL } }
+            - name: CONTRACT_URL
+              valueFrom: { configMapKeyRef: { name: services-config, key: CONTRACT_URL } }
+            - name: DEPOSIT_URL
+              valueFrom: { configMapKeyRef: { name: services-config, key: DEPOSIT_URL } }
+            - name: PAYMENT_URL
+              valueFrom: { configMapKeyRef: { name: services-config, key: PAYMENT_URL } }
+            - name: ROOM_ASSET_URL
+              valueFrom: { configMapKeyRef: { name: services-config, key: ROOM_ASSET_URL } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: pttkpm
+spec:
+  selector:
+    app: api-gateway
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30081
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: pttkpm
+spec:
+  selector:
+    app: mysql
+  ports:
+    - name: http
+      port: 3306
+      targetPort: 3306
+      nodePort: 30306
+  type: NodePort
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: room-service
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: room-service
+  template:
+    metadata:
+      labels:
+        app: room-service
+    spec:
+      containers:
+        - name: room-service
+          image: pttkpm/room-service:v2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8082
+              name: http
+          env:
+            - { name: DB_HOST, valueFrom: { configMapKeyRef: { name: services-config, key: DB_HOST } } }
+            - { name: DB_PORT, valueFrom: { configMapKeyRef: { name: services-config, key: DB_PORT } } }
+            - { name: DB_USER, valueFrom: { configMapKeyRef: { name: services-config, key: DB_USER } } }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: DB_NAME_ROOM
+              value: pttkpm_microservices_room
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: room-service
+  namespace: pttkpm
+spec:
+  selector:
+    app: room-service
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: room-asset-service
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: room-asset-service
+  template:
+    metadata:
+      labels:
+        app: room-asset-service
+    spec:
+      containers:
+        - name: room-asset-service
+          image: pttkpm/room-asset-service:v2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8087
+              name: http
+          env:
+            - { name: DB_HOST, valueFrom: { configMapKeyRef: { name: services-config, key: DB_HOST } } }
+            - { name: DB_PORT, valueFrom: { configMapKeyRef: { name: services-config, key: DB_PORT } } }
+            - { name: DB_USER, valueFrom: { configMapKeyRef: { name: services-config, key: DB_USER } } }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: DB_NAME_ROOM_ASSET
+              value: pttkpm_microservices_room_asset
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: room-asset-service
+  namespace: pttkpm
+spec:
+  selector:
+    app: room-asset-service
+  ports:
+    - name: http
+      port: 8087
+      targetPort: 8087
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-service
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: booking-service
+  template:
+    metadata:
+      labels:
+        app: booking-service
+    spec:
+      containers:
+        - name: booking-service
+          image: pttkpm/booking-service:v2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            - { name: DB_HOST, valueFrom: { configMapKeyRef: { name: services-config, key: DB_HOST } } }
+            - { name: DB_PORT, valueFrom: { configMapKeyRef: { name: services-config, key: DB_PORT } } }
+            - { name: DB_USER, valueFrom: { configMapKeyRef: { name: services-config, key: DB_USER } } }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: DB_NAME_BOOKING
+              value: pttkpm_microservices_booking
+            - { name: ROOM_URL, valueFrom: { configMapKeyRef: { name: services-config, key: ROOM_URL } } }
+            - { name: CONTRACT_URL, valueFrom: { configMapKeyRef: { name: services-config, key: CONTRACT_URL } } }
+            - { name: DEPOSIT_URL, valueFrom: { configMapKeyRef: { name: services-config, key: DEPOSIT_URL } } }
+            - { name: PAYMENT_URL, valueFrom: { configMapKeyRef: { name: services-config, key: PAYMENT_URL } } }
+            - { name: ROOM_ASSET_URL, valueFrom: { configMapKeyRef: { name: services-config, key: ROOM_ASSET_URL } } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking-service
+  namespace: pttkpm
+spec:
+  selector:
+    app: booking-service
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: contract-service
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: contract-service
+  template:
+    metadata:
+      labels:
+        app: contract-service
+    spec:
+      containers:
+        - name: contract-service
+          image: pttkpm/contract-service:v2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8083
+              name: http
+          env:
+            - { name: DB_HOST, valueFrom: { configMapKeyRef: { name: services-config, key: DB_HOST } } }
+            - { name: DB_PORT, valueFrom: { configMapKeyRef: { name: services-config, key: DB_PORT } } }
+            - { name: DB_USER, valueFrom: { configMapKeyRef: { name: services-config, key: DB_USER } } }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: DB_NAME_CONTRACT
+              value: pttkpm_microservices_contract
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: contract-service
+  namespace: pttkpm
+spec:
+  selector:
+    app: contract-service
+  ports:
+    - name: http
+      port: 8083
+      targetPort: 8083
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deposit-service
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deposit-service
+  template:
+    metadata:
+      labels:
+        app: deposit-service
+    spec:
+      containers:
+        - name: deposit-service
+          image: pttkpm/deposit-service:v2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8084
+              name: http
+          env:
+            - { name: DB_HOST, valueFrom: { configMapKeyRef: { name: services-config, key: DB_HOST } } }
+            - { name: DB_PORT, valueFrom: { configMapKeyRef: { name: services-config, key: DB_PORT } } }
+            - { name: DB_USER, valueFrom: { configMapKeyRef: { name: services-config, key: DB_USER } } }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: DB_NAME_DEPOSIT
+              value: pttkpm_microservices_deposit
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: deposit-service
+  namespace: pttkpm
+spec:
+  selector:
+    app: deposit-service
+  ports:
+    - name: http
+      port: 8084
+      targetPort: 8084
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-service
+  template:
+    metadata:
+      labels:
+        app: payment-service
+    spec:
+      containers:
+        - name: payment-service
+          image: pttkpm/payment-service:v2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8085
+              name: http
+          env:
+            - { name: DB_HOST, valueFrom: { configMapKeyRef: { name: services-config, key: DB_HOST } } }
+            - { name: DB_PORT, valueFrom: { configMapKeyRef: { name: services-config, key: DB_PORT } } }
+            - { name: DB_USER, valueFrom: { configMapKeyRef: { name: services-config, key: DB_USER } } }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: DB_NAME_PAYMENT
+              value: pttkpm_microservices_payment
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service
+  namespace: pttkpm
+spec:
+  selector:
+    app: payment-service
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer-service
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: customer-service
+  template:
+    metadata:
+      labels:
+        app: customer-service
+    spec:
+      containers:
+        - name: customer-service
+          image: pttkpm/customer-service:v2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8086
+              name: http
+          env:
+            - { name: DB_HOST, valueFrom: { configMapKeyRef: { name: services-config, key: DB_HOST } } }
+            - { name: DB_PORT, valueFrom: { configMapKeyRef: { name: services-config, key: DB_PORT } } }
+            - { name: DB_USER, valueFrom: { configMapKeyRef: { name: services-config, key: DB_USER } } }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: DB_NAME_CUSTOMER
+              value: pttkpm_microservices_customer
+            - { name: BOOKING_URL, valueFrom: { configMapKeyRef: { name: services-config, key: BOOKING_URL } } }
+            - { name: ROOM_URL, valueFrom: { configMapKeyRef: { name: services-config, key: ROOM_URL } } }
+            - { name: CONTRACT_URL, valueFrom: { configMapKeyRef: { name: services-config, key: CONTRACT_URL } } }
+            - { name: DEPOSIT_URL, valueFrom: { configMapKeyRef: { name: services-config, key: DEPOSIT_URL } } }
+            - { name: PAYMENT_URL, valueFrom: { configMapKeyRef: { name: services-config, key: PAYMENT_URL } } }
+            - { name: ROOM_ASSET_URL, valueFrom: { configMapKeyRef: { name: services-config, key: ROOM_ASSET_URL } } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: customer-service
+  namespace: pttkpm
+spec:
+  selector:
+    app: customer-service
+  ports:
+    - name: http
+      port: 8086
+      targetPort: 8086
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotel-demo-ui
+  namespace: pttkpm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hotel-demo-ui
+  template:
+    metadata:
+      labels:
+        app: hotel-demo-ui
+    spec:
+      containers:
+        - name: hotel-demo-ui
+          image: pttkpm/hotel-demo-ui:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-demo-ui
+  namespace: pttkpm
+spec:
+  selector:
+    app: hotel-demo-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-demo-ui-nodeport
+  namespace: pttkpm
+spec:
+  selector:
+    app: hotel-demo-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      nodePort: 30082
+  type: NodePort

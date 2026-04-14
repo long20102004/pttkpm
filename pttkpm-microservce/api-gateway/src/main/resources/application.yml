@@ -1,0 +1,16 @@
+server:
+  port: 8080
+
+services:
+  customer-url: ${CUSTOMER_URL:http://localhost:8086}
+  booking-url: ${BOOKING_URL:http://localhost:8081}
+  room-url: ${ROOM_URL:http://localhost:8082}
+  contract-url: ${CONTRACT_URL:http://localhost:8083}
+  deposit-url: ${DEPOSIT_URL:http://localhost:8084}
+  payment-url: ${PAYMENT_URL:http://localhost:8085}
+  room-asset-url: ${ROOM_ASSET_URL:http://localhost:8087}
+
+logging:
+  level:
+    root: INFO
+

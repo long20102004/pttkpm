@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Test Microservices - Check-in</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; margin: 16px; color: #111; }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 980px; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; background: #fafafa; }
+    label { display: block; font-size: 12px; margin: 10px 0 4px; }
+    input { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 6px; }
+    button { padding: 10px 12px; border: 0; border-radius: 8px; background: #0b5fff; color: #fff; cursor: pointer; margin-top: 10px; }
+    button.secondary { background: #6b7280; }
+    button.danger { background: #dc2626; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    textarea { width: 100%; height: 180px; margin-top: 10px; padding: 10px; border-radius: 8px; border: 1px solid #ddd; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size: 12px; }
+    .out { white-space: pre-wrap; }
+    .hint { font-size: 12px; color: #555; margin-top: 8px; line-height: 1.4; }
+    .small { font-size: 12px; color: #444; }
+  </style>
+</head>
+<body>
+<h1>Giao diện test (tạo room, booking, hợp đồng, đặt cọc, check-in)</h1>
+
+<div class="grid">
+  <div class="card">
+    <h2 style="font-size:14px;margin:0 0 8px;">1) Tạo room + booking</h2>
+
+    <label>Room number</label>
+    <input id="roomNumber" value="101" />
+    <div class="row">
+      <button id="btnCreateRoom">Tạo room</button>
+      <button class="secondary" id="btnGetRoom">GET room</button>
+    </div>
+
+    <label>roomId (dùng cho booking)</label>
+    <input id="roomId" value="1" />
+
+    <label>CustomerId</label>
+    <input id="customerId" value="1" />
+
+    <label>Check-out date</label>
+    <input id="checkOutDate" value="2026-04-01" />
+
+    <label>Deposit amount</label>
+    <input id="depositAmount" value="1000000" />
+
+    <label>Total amount</label>
+    <input id="totalAmount" value="5000000" />
+
+    <div class="row">
+      <button id="btnCreateBooking">Tạo booking</button>
+      <button class="secondary" id="btnGetBooking">GET booking</button>
+    </div>
+
+    <label>bookingId</label>
+    <input id="bookingId" value="1" />
+
+    <div class="hint">
+      Lưu ý: `customer-service` chỉ orchestrate luồng check-in, không tạo customer thật trong DB.
+      Bạn chỉ cần `customerId` là số để booking/contract/deposit liên kết với nhau.
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:14px;margin:0 0 8px;">2) Tạo hợp đồng + đặt cọc</h2>
+
+    <label>bookingId (cho contract)</label>
+    <input id="contractBookingId" value="1" />
+
+    <label>customerId (cho contract)</label>
+    <input id="contractCustomerId" value="1" />
+
+    <label>roomId (cho contract)</label>
+    <input id="contractRoomId" value="1" />
+
+    <label>Start date</label>
+    <input id="contractStartDate" value="2026-03-25" />
+
+    <label>End date</label>
+    <input id="contractEndDate" value="2026-04-01" />
+
+    <label>Deposit amount</label>
+    <input id="contractDepositAmount" value="1000000" />
+
+    <label>Total amount</label>
+    <input id="contractTotalAmount" value="5000000" />
+
+    <div class="row">
+      <button id="btnCreateContract">Tạo contract</button>
+      <button class="secondary" id="btnGetContract" disabled>GET contract (chưa có endpoint)</button>
+    </div>
+
+    <label>contractId</label>
+    <input id="contractId" value="1" />
+
+    <label>Deposit amount (amount)</label>
+    <input id="depositAmountForDeposit" value="1000000" />
+
+    <label>Status</label>
+    <input id="depositStatus" value="PAID" />
+
+    <div class="row">
+      <button id="btnCreateDeposit">Tạo deposit</button>
+    </div>
+
+    <div class="hint">
+      Nếu bạn chỉ muốn test nhanh đúng luồng “tạo contract + deposit”, bạn có thể bấm “Check-in (tự tạo contract/deposit/invoice)”.
+    </div>
+  </div>
+
+  <div class="card" style="grid-column: 1 / -1;">
+    <h2 style="font-size:14px;margin:0 0 8px;">3) Chạy check-in (tự tạo contract/deposit/invoice)</h2>
+
+    <label>bookingId</label>
+    <input id="checkinBookingId" value="1" />
+
+    <label>Check-in date</label>
+    <input id="checkInDate" value="2026-03-25" />
+
+    <div class="row">
+      <button id="btnCheckin">POST /api/checkins</button>
+      <button class="secondary" id="btnResetOut">Clear output</button>
+    </div>
+
+    <textarea id="output" class="out" readonly></textarea>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const out = $("output");
+  function setOutput(data) {
+    out.value = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+  }
+
+  async function fetchJson(url, method, body) {
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch {}
+    if (!res.ok) {
+      throw new Error("HTTP " + res.status + ": " + (json ? JSON.stringify(json) : text));
+    }
+    return json;
+  }
+
+  function syncBookingFields() {
+    // Contract + checkin uses bookingId/customerId/roomId
+    $("contractBookingId").value = $("bookingId").value;
+    $("contractCustomerId").value = $("customerId").value;
+    $("contractRoomId").value = $("roomId").value;
+
+    $("checkinBookingId").value = $("bookingId").value;
+  }
+
+  function syncFromRoomBooking() {
+    // When user manually edits roomId/customerId/bookingId, keep dependent fields consistent
+    $("contractCustomerId").value = $("customerId").value;
+    $("contractRoomId").value = $("roomId").value;
+    syncBookingFields();
+  }
+
+  $("roomId").addEventListener("input", syncFromRoomBooking);
+  $("customerId").addEventListener("input", syncFromRoomBooking);
+  $("bookingId").addEventListener("input", syncBookingFields);
+  $("depositAmount").addEventListener("input", () => {
+    $("depositAmountForDeposit").value = $("depositAmount").value;
+    $("contractDepositAmount").value = $("depositAmount").value;
+  });
+  $("totalAmount").addEventListener("input", () => {
+    $("contractTotalAmount").value = $("totalAmount").value;
+  });
+
+  $("btnResetOut").addEventListener("click", () => setOutput(""));
+
+  $("btnCreateRoom").addEventListener("click", async () => {
+    try {
+      setOutput("Loading...");
+      const roomNumber = $("roomNumber").value;
+      const data = await fetchJson("/api/rooms", "POST", { roomNumber });
+      setOutput(data);
+      if (data && data.id) $("roomId").value = data.id;
+    } catch (e) { setOutput(String(e)); }
+  });
+
+  $("btnGetRoom").addEventListener("click", async () => {
+    try {
+      setOutput("Loading...");
+      const id = parseInt($("roomId").value, 10);
+      const data = await fetchJson("/api/rooms/" + id, "GET");
+      setOutput(data);
+    } catch (e) { setOutput(String(e)); }
+  });
+
+  $("btnCreateBooking").addEventListener("click", async () => {
+    try {
+      setOutput("Loading...");
+      const body = {
+        customerId: parseInt($("customerId").value, 10),
+        roomId: parseInt($("roomId").value, 10),
+        checkOutDate: $("checkOutDate").value,
+        depositAmount: parseInt($("depositAmount").value, 10),
+        totalAmount: parseInt($("totalAmount").value, 10),
+      };
+      const data = await fetchJson("/api/bookings", "POST", body);
+      setOutput(data);
+      if (data && data.id) $("bookingId").value = data.id;
+      syncBookingFields();
+    } catch (e) { setOutput(String(e)); }
+  });
+
+  $("btnGetBooking").addEventListener("click", async () => {
+    try {
+      setOutput("Loading...");
+      const id = parseInt($("bookingId").value, 10);
+      const data = await fetchJson("/api/bookings/" + id, "GET");
+      setOutput(data);
+    } catch (e) { setOutput(String(e)); }
+  });
+
+  $("btnCreateContract").addEventListener("click", async () => {
+    try {
+      setOutput("Loading...");
+      const body = {
+        bookingId: parseInt($("contractBookingId").value, 10),
+        customerId: parseInt($("contractCustomerId").value, 10),
+        roomId: parseInt($("contractRoomId").value, 10),
+        startDate: $("contractStartDate").value,
+        endDate: $("contractEndDate").value,
+        depositAmount: parseInt($("contractDepositAmount").value, 10),
+        totalAmount: parseInt($("contractTotalAmount").value, 10),
+      };
+      const data = await fetchJson("/api/contracts", "POST", body);
+      setOutput(data);
+      if (data && data.id) $("contractId").value = data.id;
+    } catch (e) { setOutput(String(e)); }
+  });
+
+  $("btnCreateDeposit").addEventListener("click", async () => {
+    try {
+      setOutput("Loading...");
+      const body = {
+        contractId: parseInt($("contractId").value, 10),
+        amount: parseInt($("depositAmountForDeposit").value, 10),
+        status: $("depositStatus").value,
+      };
+      const data = await fetchJson("/api/deposits", "POST", body);
+      setOutput(data);
+    } catch (e) { setOutput(String(e)); }
+  });
+
+  $("btnCheckin").addEventListener("click", async () => {
+    try {
+      setOutput("Loading...");
+      const body = {
+        bookingId: parseInt($("checkinBookingId").value, 10),
+        checkInDate: $("checkInDate").value,
+      };
+      const data = await fetchJson("/api/checkins", "POST", body);
+      setOutput(data);
+      // best-effort: update some ids
+      if (data && data.contractId) $("contractId").value = data.contractId;
+    } catch (e) { setOutput(String(e)); }
+  });
+</script>
+
+<div class="small" style="margin-top: 18px;">
+  Nếu bạn thấy lỗi CORS, hãy đảm bảo bạn mở UI từ đúng server gateway:
+  mở <code>http://localhost:8080/test-ui.html</code> (hoặc đúng port gateway của bạn).
+</div>
+</body>
+</html>
+

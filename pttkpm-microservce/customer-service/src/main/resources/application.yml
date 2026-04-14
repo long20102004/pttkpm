@@ -1,0 +1,20 @@
+server:
+  port: 8086
+
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME_CUSTOMER:pttkpm_microservices_customer}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:root}
+
+services:
+  booking-url: ${BOOKING_URL:http://localhost:8081}
+  room-url: ${ROOM_URL:http://localhost:8082}
+  contract-url: ${CONTRACT_URL:http://localhost:8083}
+  deposit-url: ${DEPOSIT_URL:http://localhost:8084}
+  payment-url: ${PAYMENT_URL:http://localhost:8085}
+  room-asset-url: ${ROOM_ASSET_URL:http://localhost:8087}
+
+logging:
+  level:
+    root: INFO
